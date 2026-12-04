@@ -1,0 +1,11 @@
+# GRUB's arm64 EFI binary, as Debian trixie builds it: the monolithic image of
+# the grub-efi-arm64-unsigned package, with its modules inside and its prefix
+# set to /EFI/debian (the configuration is read from EFI/debian/grub.cfg on
+# the partition it was loaded from). Pinned by the package's hash and by the
+# binary's; Debian drops superseded versions from pool/, and
+# snapshot.debian.org keeps them.
+GRUB_DEB=grub-efi-arm64-unsigned_2.12-9+deb13u4_arm64.deb
+GRUB_DEB_URL=https://deb.debian.org/debian/pool/main/g/grub2/grub-efi-arm64-unsigned_2.12-9+deb13u4_arm64.deb
+GRUB_DEB_SHA256=a0529a465d371dca797ab563ebad68cfea877faa0a7b541a540b3c5713eb5bbf
+GRUB_EFI_MEMBER=./usr/lib/grub/arm64-efi/monolithic/grubaa64.efi
+GRUB_EFI_SHA256=acbac0ff49f2304ef055bec677df39e038df22549e4be007e5f47312ab82ca9e

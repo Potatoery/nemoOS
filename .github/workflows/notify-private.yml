@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Jeongcheol, Kim
+#
+# Public repository only (SYNC_ROLE = public): tells the private repository
+# that main changed, so it opens the pull request without waiting for its
+# schedule. A push that is itself a snapshot from the private repository says
+# nothing new, and is skipped.
+name: Notify private
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: vars.SYNC_ROLE == 'public' && !contains(github.event.head_commit.message, 'Synced-From:')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch to the private repository
+        env:
+          PRIVATE_REPO: ${{ vars.PRIVATE_REPO }}
+          TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${PRIVATE_REPO}/dispatches" \
+            -d '{"event_type":"public-updated"}'

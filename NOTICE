@@ -1,0 +1,9 @@
+nemoOS
+Copyright (c) 2026 Jeongcheol, Kim
+
+This product includes software developed by Jeongcheol, Kim.
+Licensed under the Apache License, Version 2.0; see LICENSE.
+
+Parts of this repository carry other licenses, named in the README and in each
+file's SPDX-License-Identifier. The Linux kernel (linux/) and the Linux Test
+Project (ltp/) are separate works under GPL-2.0.

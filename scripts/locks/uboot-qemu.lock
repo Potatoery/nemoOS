@@ -1,0 +1,8 @@
+# U-Boot for QEMU's arm64 virt machine, as Debian trixie builds it (the
+# u-boot-qemu package); passed to QEMU as -bios to test the U-Boot boot path
+# of the boot disk. Pinned as scripts/locks/grub-efi.lock is.
+UBOOT_DEB=u-boot-qemu_2025.01-3+deb13u1_all.deb
+UBOOT_DEB_URL=https://deb.debian.org/debian/pool/main/u/u-boot/u-boot-qemu_2025.01-3+deb13u1_all.deb
+UBOOT_DEB_SHA256=a3751b5d36a411457b2e7a2834cdce0e5d40493e6588a65d51c5603740a0c71c
+UBOOT_MEMBER=./usr/lib/u-boot/qemu_arm64/u-boot.bin
+UBOOT_SHA256=677348582906a57601d7252dbf31e3195284ce0dbf759228698f85e1625031c0

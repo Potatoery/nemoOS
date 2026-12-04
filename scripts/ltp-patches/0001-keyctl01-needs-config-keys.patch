@@ -1,0 +1,47 @@
+From 92833f45544e72fc2099942ceaedd5fa454f41fc Mon Sep 17 00:00:00 2001
+From: "Jeongcheol, Kim" <kimjc@nemois.com>
+Date: Tue, 15 Sep 2026 14:40:09 +0900
+Subject: [PATCH] keyctl01: declare that it needs CONFIG_KEYS
+
+Without CONFIG_KEYS, keyctl() is sys_ni_syscall and returns ENOSYS for every
+request. The KEYCTL_READ search walks down from INT32_MAX until it sees
+ENOKEY, so on such a kernel it runs 4.3 billion iterations -- measured under
+nemoOS at 11,332,770 syscalls in five minutes, about twenty-seven days for the
+full range. It held the whole syscalls suite from minute 56 to the timeout and
+cost 948 tests their turn.
+
+Declaring the requirement is what newer LTP tests do, and it turns an
+effectively infinite loop into a TCONF.
+
+---
+ testcases/kernel/syscalls/keyctl/keyctl01.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/testcases/kernel/syscalls/keyctl/keyctl01.c b/testcases/kernel/syscalls/keyctl/keyctl01.c
+index 181e37dd1..e18ece422 100644
+--- a/testcases/kernel/syscalls/keyctl/keyctl01.c
++++ b/testcases/kernel/syscalls/keyctl/keyctl01.c
+@@ -51,4 +51,20 @@ static void do_test(void)
+ 
+ static struct tst_test test = {
+ 	.test_all = do_test,
++	/*
++	 * nemoOS: without CONFIG_KEYS, keyctl() is sys_ni_syscall and returns
++	 * ENOSYS for every request. The KEYCTL_READ search below walks down
++	 * from INT32_MAX until it sees ENOKEY, so on such a kernel it runs
++	 * 4.3 billion iterations -- measured here at 11,332,770 syscalls in
++	 * five minutes, which is about twenty-seven days for the full range.
++	 * It held the whole syscalls suite from minute 56 to the timeout and
++	 * cost 948 tests their turn.
++	 *
++	 * Declaring what the test needs is what newer LTP tests do, and it
++	 * turns an effectively infinite loop into a TCONF.
++	 */
++	.needs_kconfigs = (const char *const []) {
++		"CONFIG_KEYS=y",
++		NULL
++	},
+ };
+-- 
+2.54.0 (Apple Git-157)
+

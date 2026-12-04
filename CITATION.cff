@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use nemoOS in research, please cite it as below."
+title: "nemoOS"
+type: software
+authors:
+  - family-names: "Kim"
+    given-names: "Jeongcheol"
+license: Apache-2.0
+repository-code: "https://github.com/Potatoery/nemoOS"
+abstract: >-
+  Linux run as continuation-passing state machines by a per-core event loop on
+  ARM64: an LLVM pass transforms Linux, so that a blocked task is a chain of
+  frames rather than a parked thread.

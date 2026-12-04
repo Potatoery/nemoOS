@@ -1,0 +1,9 @@
+ROOTFS_NAME=debian
+ROOTFS_SUITE=trixie
+ROOTFS_SCRIPT=sid
+ROOTFS_MIRROR=http://deb.debian.org/debian
+ROOTFS_PACKAGES=systemd-sysv,udev,dbus,procps,iproute2,util-linux,less,kmod,systemd-resolved,iputils-ping,curl,ca-certificates,nano
+ROOTFS_SOURCES='deb http://deb.debian.org/debian trixie main\ndeb http://deb.debian.org/debian trixie-updates main\ndeb http://deb.debian.org/debian-security trixie-security main\n'
+ROOTFS_IMAGE_MB=2048
+DEBIAN_APPS_PACKAGES="nginx apache2-utils wrk postgresql redis-server sqlite3 sysbench gcc make bc flex bison libelf-dev libssl-dev libc6-dev xz-utils python3 time"
+DEBIAN_APPS_IMAGE_MB=6144

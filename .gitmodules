@@ -1,0 +1,7 @@
+[submodule "linux"]
+	path = linux
+	url = https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+	shallow = true
+[submodule "ltp"]
+	path = ltp
+	url = https://github.com/linux-test-project/ltp.git

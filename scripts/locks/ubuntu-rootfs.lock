@@ -1,0 +1,7 @@
+ROOTFS_NAME=ubuntu
+ROOTFS_SUITE=resolute
+ROOTFS_SCRIPT=gutsy
+ROOTFS_MIRROR=http://ports.ubuntu.com/ubuntu-ports
+ROOTFS_PACKAGES=systemd-sysv,udev,dbus,procps,iproute2,util-linux,less,kmod,systemd-resolved,iputils-ping,curl,ca-certificates,nano
+ROOTFS_SOURCES='deb http://ports.ubuntu.com/ubuntu-ports resolute main restricted universe\ndeb http://ports.ubuntu.com/ubuntu-ports resolute-updates main restricted universe\ndeb http://ports.ubuntu.com/ubuntu-ports resolute-security main restricted universe\n'
+ROOTFS_IMAGE_MB=2048

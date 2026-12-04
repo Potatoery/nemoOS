@@ -1,0 +1,11 @@
+# The cloud image's userspace: everything the Ubuntu test image has
+# (ubuntu-rootfs.lock), plus what an instance needs, with the test image's
+# conveniences undone by build_cloud_rootfs.sh. cloud-init writes the package
+# sources from the release `lsb_release` names, and with no such command it
+# writes UNAVAILABLE. ubuntu-keyring is added so that
+# apt in the image checks the packages it installs.
+source "$(dirname "${BASH_SOURCE[0]}")/ubuntu-rootfs.lock"
+ROOTFS_NAME=cloud
+ROOTFS_PACKAGES="$ROOTFS_PACKAGES,ubuntu-keyring"
+CLOUD_PACKAGES="cloud-init openssh-server sudo cloud-guest-utils initramfs-tools open-iscsi lsb-release"
+ROOTFS_IMAGE_MB=3072

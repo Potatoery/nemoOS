@@ -1,0 +1,328 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Jeongcheol, Kim
+#===----------------------------------------------------------------------===#
+#
+# nemoOS: one command for setting up, building, booting and testing.
+#
+#   ./nemo help
+#
+# Each command runs the scripts under scripts/ that do the work, says first
+# what it will do and how long it takes, and says what to run next. The
+# scripts stay callable on their own; this is the order they go in.
+#
+#===----------------------------------------------------------------------===#
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/scripts/lib/platform.sh"
+cd "$NEMO_ROOT"
+
+LINUX="${NEMO_LINUX:-$NEMO_ROOT/linux}"
+LINUX="$(cd "$LINUX" 2>/dev/null && pwd || echo "$LINUX")"
+export NEMO_LINUX="$LINUX"
+
+if [ -t 1 ]; then B=$'\033[1m'; G=$'\033[32m'; R=$'\033[31m'; Y=$'\033[33m'; N=$'\033[0m'; else B=; G=; R=; Y=; N=; fi
+
+usage() {
+    cat <<EOF
+${B}nemoOS${N}  (host: $NEMO_OS $NEMO_HOST_ARCH, guests run on: $(nemo_qemu_accel))
+
+First time, in this order:
+  ./nemo setup                        install the tools, build the pass plugin    ~10 s
+  ./nemo build                        CPS kernel, native kernel, boot image       ~80 min
+  ./nemo rootfs ubuntu                an Ubuntu root image                        ~4 min
+  ./nemo run ubuntu                   boot it (Ctrl-A then X quits)               a few seconds
+
+Disk images, and booting them:
+  ./nemo rootfs debian|ubuntu|cloud|apps   build that root image                  1-15 min
+  ./nemo run debian|ubuntu|apps       boot it: a full systemd userspace (./nemo rootfs first)
+  ./nemo disk [gpt|mbr] [cloud|ubuntu]     a disk any UEFI or U-Boot arm64 machine boots   1 min
+                                      (FORMATS="qcow2 vpc" adds those formats)
+  ./nemo run disk [gpt|mbr] [cloud|ubuntu] boot that disk under UEFI
+                                      (BOOT=uboot: under U-Boot; DISK=nvme: on NVMe)
+
+Tests:
+  ./nemo test boot|cloud|stack        boot the disks every way the host can (boot);
+                                      check an instance the way a provider does (cloud);
+                                      a call chain far deeper than a stock stack allows (stack, ~3 min)
+  ./nemo ltp [smoke|full]             the Linux Test Project (smoke: one test, 30 s)
+
+Rebuilding and housekeeping:
+  ./nemo kernel [--clean]             rebuild the CPS kernel after a change (--clean: from scratch)
+  ./nemo native                       rebuild the native kernel
+  ./nemo image                        rebuild nemoOS_qemu.bin and the Alpine initramfs
+  ./nemo check                        Linux functions nemoOS overrides (must be 0); plain calls into CPS chains (must be 0)
+  ./nemo clean                        delete what ./nemo build made, so the next one starts from nothing
+  ./nemo doctor                       what is installed and built, and what is missing
+
+Options: NEMO_LINUX=<tree> builds another Linux tree; MEM, SMP, SNAPSHOT=0 and
+SSH_PORT shape ./nemo run (README.md, and the header of scripts/run/boot_root_image.sh).
+EOF
+}
+
+say()  { echo "${B}$*${N}"; }
+fail() { echo "${R}error:${N} $*" >&2; exit 1; }
+
+# A step is announced before it runs, so a long one is not mistaken for a hang.
+step() {
+    echo
+    say "[$1] $2   ($3)"
+}
+
+# Linux's source has names that differ only in case, so a checkout needs a
+# filesystem that tells them apart (macOS's default does not).
+case_sensitive() {
+    local d ok=1
+    d="$(mktemp -d "$NEMO_ROOT/.nemo-case.XXXXXX")" || return 1
+    touch "$d/a"
+    [ -e "$d/A" ] && ok=0
+    rm -rf "$d"
+    [ $ok = 1 ]
+}
+
+have_sources() { [ -f "$NEMO_ROOT/linux/Makefile" ] && [ -d "$NEMO_ROOT/ltp/testcases" ]; }
+have_plugin()  { [ -f "$NEMO_PLUGIN" ]; }
+have_kernel()  { [ -f "$LINUX/.cps/vmlinux.o" ]; }
+have_native()  { [ -f "$LINUX/.native/arch/arm64/boot/Image" ]; }
+have_image()   { [ -f build/nemoOS_qemu.bin ] && [ -f build/initramfs.cpio.gz ]; }
+
+need_sources() {
+    have_sources || fail "linux/ or ltp/ is empty: the submodules were not fetched (git submodule update --init --recursive)"
+}
+need_plugin() {
+    need_sources
+    have_plugin || fail "the pass plugin is not built: run ./nemo setup"
+}
+need_kernel() { have_kernel || fail "the kernel is not built: run ./nemo build"; }
+need_native() { have_native || fail "the native kernel is not built: run ./nemo build"; }
+
+mark() {   # $1 yes|no, $2 label, $3 what to run when missing
+    if [ "$1" = yes ]; then echo "  ${G}ok${N}       $2"; else echo "  ${R}missing${N}  $2   -> $3"; fi
+}
+
+doctor() {
+    local free mem blocked=0 t swift_version
+    free="$(nemo_free_disk_gb "$NEMO_ROOT")"
+    mem="$(nemo_mem_total_gb)"
+    say "Host"
+    echo "  $NEMO_OS $NEMO_HOST_ARCH, ${mem} GB memory, ${free} GB free, ${NEMO_ROOT}"
+    if [ "$free" -lt 25 ] && ! have_kernel; then
+        echo "  ${R}a build needs 25 GB free${N}"
+        blocked=1
+    fi
+    if case_sensitive; then
+        echo "  ${G}ok${N}       case-sensitive filesystem"
+    else
+        echo "  ${R}this checkout is on a case-insensitive filesystem; Linux's source needs a case-sensitive one (README)${N}"
+        blocked=1
+    fi
+    case "$(nemo_qemu_accel)" in
+        hvf|kvm) echo "  guests run on $(nemo_qemu_accel) (hardware virtualization)" ;;
+        *) echo "  ${Y}guests run under QEMU's emulation (tcg): image builds and Debian/Ubuntu are several times slower${N}" ;;
+    esac
+    say "Tools"
+    for t in git cmake python3 curl qemu-system-aarch64 qemu-img flex bison bc perl rsync cpio zstd; do
+        mark "$(command -v "$t" >/dev/null && echo yes || echo no)" "$t" "./nemo setup"
+    done
+    mark "$(command -v mformat >/dev/null && echo yes || echo no)" "mformat (mtools; ./nemo disk needs it)" "./nemo setup"
+    mark "$([ -f build/grub/grubaa64.efi ] && echo yes || echo no)" "GRUB's arm64 EFI binary (build/grub; ./nemo disk needs it)" "./nemo setup"
+    mark "$(nemo_edk2_code >/dev/null 2>&1 && echo yes || echo no)" "edk2 firmware for QEMU (./nemo run disk needs it)" "$(nemo_install_hint qemu-efi-aarch64)"
+    mark "$( (nemo_find_make >/dev/null 2>&1) && echo yes || echo no)" "GNU make 4 or later" "./nemo setup"
+    swift_version="$(swift --version 2>&1 || true)"
+    case "$swift_version" in
+        *"Swift version 6.4"*) t=yes ;;
+        *) t=no ;;
+    esac
+    mark "$t" "Swift 6.4 (Embedded Swift; not installed by setup: https://www.swift.org/install/)" "install Swift 6.4"
+    say "Source"
+    mark "$(have_sources && echo yes || echo no)" "linux/ and ltp/ submodules" "git submodule update --init --recursive"
+    say "Built"
+    mark "$(have_plugin && echo yes || echo no)" "pass plugin" "./nemo setup"
+    mark "$(have_kernel && echo yes || echo no)" "CPS kernel ($LINUX/.cps/vmlinux.o)" "./nemo build"
+    [ -d "$LINUX/.kunit" ] && [ ! -d "$LINUX/.cps" ] &&
+        echo "  ${Y}note${N}     $LINUX/.kunit is the old name of $LINUX/.cps: mv it, or ./nemo build --force"
+    mark "$(have_native && echo yes || echo no)" "native kernel ($LINUX/.native)" "./nemo build"
+    mark "$(have_image && echo yes || echo no)" "boot image (build/nemoOS_qemu.bin)" "./nemo build"
+    mark "$([ -f build/debian-root.img ] && echo yes || echo no)" "Debian image" "./nemo rootfs debian"
+    mark "$([ -f build/ubuntu-root.img ] && echo yes || echo no)" "Ubuntu image" "./nemo rootfs ubuntu"
+    mark "$(ls build/boot-*.img >/dev/null 2>&1 && echo yes || echo no)" "boot disk (build/boot-<gpt|mbr>-<cloud|ubuntu>.img)" "./nemo disk"
+    return $blocked
+}
+
+cmd_build() {
+    local force=0
+    [ "${1:-}" = --force ] && force=1
+    need_plugin
+    doctor >/dev/null || fail "this host is not ready for a build: run ./nemo doctor"
+    if [ $force = 1 ] || ! have_kernel; then
+        step 1/3 "The CPS-transformed Linux: vmlinux.o and about 8,350 modules" "about 50 min"
+        ./scripts/kernel/build_cps_kernel_clean.sh
+    else
+        echo "[1/3] CPS kernel already built (./nemo build --force rebuilds it)"
+    fi
+    if [ $force = 1 ] || ! have_native; then
+        step 2/3 "The same Linux built as Linux builds itself" "about 25 min"
+        ./scripts/kernel/build_native_kernel.sh
+    else
+        echo "[2/3] native kernel already built"
+    fi
+    step 3/3 "The Alpine initramfs and nemoOS_qemu.bin" "about 4 min"
+    make build-qemu
+    echo
+    say "Built. Next: ./nemo rootfs ubuntu, then ./nemo run ubuntu"
+}
+
+# What ./nemo build writes, and the make and Swift caches that would let a
+# next build keep part of it. The plugin, the downloads and the disk images
+# stay: a kernel change does not make them wrong to build from, and an image
+# is minutes of work. LTP's modules go because ./nemo ltp reuses a set that
+# exists, and the old one was built for the old kernel.
+cmd_clean() {
+    local t found=0 targets=(
+        "$LINUX/.cps" "$LINUX/.native"
+        build/nemoOS_qemu.bin build/kallsyms.o build/initramfs.cpio.gz
+        .build build/ltp-modules
+    )
+    for t in "${targets[@]}"; do
+        [ -e "$t" ] || continue
+        found=1
+        echo "  delete  $(du -sh "$t" | cut -f1)  $t"
+        rm -rf "${t:?}"
+    done
+    [ $found = 1 ] || echo "nothing to delete"
+    local img
+    for img in debian-root ubuntu-root cloud-root debian-apps; do
+        [ -f "build/$img.img" ] && echo "  kept    build/$img.img holds the old kernel's modules: run ./nemo rootfs again"
+    done
+    echo
+    say "Clean. Next: ./nemo build"
+    return 0
+}
+
+cmd_run() {
+    local what="${1:-alpine}"
+    case "$what" in
+        alpine)
+            have_image || fail "no boot image: run ./nemo build"
+            say "Alpine under emulation; Ctrl-A then X quits"
+            exec make run-qemu ;;
+        debian|ubuntu)
+            [ -f "build/$what-root.img" ] || fail "no build/$what-root.img: run ./nemo rootfs $what"
+            exec "./scripts/run/boot_$what.sh" ;;
+        apps)
+            [ -f build/debian-apps.img ] || fail "no build/debian-apps.img: run ./nemo rootfs apps"
+            exec ./scripts/run/boot_debian_apps.sh ;;
+        disk)
+            [ -f "build/boot-${2:-gpt}-${3:-cloud}.img" ] || fail "no build/boot-${2:-gpt}-${3:-cloud}.img: run ./nemo disk ${2:-gpt} ${3:-cloud}"
+            exec "./scripts/run/boot_disk.sh" "build/boot-${2:-gpt}-${3:-cloud}.img" ;;
+        *) fail "run what? alpine, debian, ubuntu, apps or disk" ;;
+    esac
+}
+
+cmd_rootfs() {
+    local what="${1:-}"
+    need_native
+    have_image || fail "no boot image: run ./nemo build"
+    case "$what" in
+        cloud)
+            step 1/1 "The cloud image's root and its initramfs, built in guests" "about 15 min"
+            ./scripts/image/build_cloud_rootfs.sh
+            say "Done. Next: ./nemo disk gpt cloud" ;;
+        debian|ubuntu)
+            step 1/2 "A $what disk image, built in a guest" "1-4 min"
+            ./scripts/image/build_rootfs.sh "$what"
+            step 2/2 "The kernel's modules, indexed for modprobe" "30 s"
+            ./scripts/image/install_rootfs_modules.sh "$what"
+            say "Done. Next: ./nemo run $what" ;;
+        apps)
+            step 1/1 "Debian with nginx, redis, postgresql, gcc and python3 (6 GB)" "about 90 s"
+            ./scripts/image/build_debian_apps.sh
+            say "Done. Next: ./nemo run apps" ;;
+        *) fail "rootfs what? debian, ubuntu, cloud or apps" ;;
+    esac
+}
+
+cmd_disk() {
+    local table="${1:-gpt}" profile="${2:-cloud}" out
+    have_image || fail "no boot image: run ./nemo build"
+    [ -f "build/$profile-root.img" ] || fail "no build/$profile-root.img: run ./nemo rootfs $profile"
+    [ -f build/grub/grubaa64.efi ] || fail "no GRUB binary: run ./nemo setup"
+    out="build/boot-$table-$profile.img"
+    step 1/1 "A $table disk: a system partition with GRUB and nemoOS, and the $profile root" "1 min"
+    if [ "$profile" = cloud ]; then
+        PARTTABLE="$table" ROOTFS="build/cloud-root.img" INITRD="build/cloud-initrd.img" OUT="$out" ./scripts/image/build_boot_image.sh
+    else
+        PARTTABLE="$table" ROOTFS="build/$profile-root.img" OUT="$out" ./scripts/image/build_boot_image.sh
+    fi
+    say "Done: $out. Next: ./nemo run disk $table $profile"
+}
+
+cmd_test() {
+    case "${1:-}" in
+        boot)  have_image || fail "no boot image: run ./nemo build"
+               ls build/boot-*-ubuntu.img >/dev/null 2>&1 || fail "no test disks: run ./nemo disk gpt ubuntu and ./nemo disk mbr ubuntu"
+               exec ./scripts/test/test_boot_image.sh build/boot-*-ubuntu.img ;;
+        cloud) ls build/boot-gpt-cloud.img >/dev/null 2>&1 || fail "no cloud disk: run ./nemo disk gpt cloud"
+               exec ./scripts/test/test_cloud_image.sh build/boot-gpt-cloud.img ;;
+        stack) [ -f build/nemoOS_qemu.bin ] || fail "no build/nemoOS_qemu.bin: run ./nemo build"
+               [ -f build/initramfs.base.cpio.gz ] || fail "no build/initramfs.base.cpio.gz: run ./nemo image"
+               [ -d "$LINUX/.cps" ] || fail "no $LINUX/.cps: run ./nemo build"
+               exec ./scripts/test/test_stack_depth.sh ;;
+        *) fail "test what? boot, cloud or stack" ;;
+    esac
+}
+
+# A module loads only into the kernel release it was built for, and the release
+# carries the Linux tree's commit, so a module set outlives its kernel by one
+# `git submodule update`: init_module then fails with ENOEXEC and the tests that
+# load LTP's modules break.
+ltp_modules_stale() {
+    local kind release ko
+    for kind in cps native; do
+        release="$(cat "linux/.$kind/include/config/kernel.release" 2>/dev/null)" || return 0
+        ko="$(ls build/ltp-modules/$kind/*.ko 2>/dev/null | head -n 1)"
+        [ -n "$ko" ] || return 0
+        grep -aq "vermagic=$release " "$ko" || return 0
+    done
+    return 1
+}
+
+cmd_ltp() {
+    local mode="${1:-smoke}"
+    need_kernel
+    need_native
+    have_image || fail "no boot image: run ./nemo build"
+    if ltp_modules_stale; then
+        step 1/2 "LTP's own test modules" "1 min"
+        ./scripts/kernel/build_ltp_modules.sh
+    fi
+    export MACHINE="${MACHINE:-$(nemo_virt_machine)}" CPU="${CPU:-$(nemo_virt_cpu)}"
+    case "$mode" in
+        smoke) step 2/2 "One LTP test (getpid01)" "30 s"
+               PATTERN=getpid01 SUITES=syscalls ./scripts/run/run_ltp_suite.sh smoke 600 4 ;;
+        full)  step 2/2 "The whole default scenario" "about 95 min"
+               SUITES=default ./scripts/run/run_ltp_suite.sh full 10800 4 ;;
+        *) fail "ltp what? smoke or full" ;;
+    esac
+    echo "Log: build/debug-runs/$mode/serial.log"
+}
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+    help|-h|--help) usage ;;
+    setup)   exec ./scripts/setup/setup_toolchain.sh ;;
+    doctor)  doctor ;;
+    build)   cmd_build "$@" ;;
+    run)     cmd_run "$@" ;;
+    rootfs)  cmd_rootfs "$@" ;;
+    disk)    cmd_disk "$@" ;;
+    test)    cmd_test "$@" ;;
+    ltp)     cmd_ltp "$@" ;;
+    clean)   cmd_clean ;;
+    kernel)  need_plugin
+             if [ "${1:-}" = --clean ]; then exec ./scripts/kernel/build_cps_kernel_clean.sh; else exec ./scripts/kernel/build_cps_kernel.sh; fi ;;
+    native)  need_kernel; exec ./scripts/kernel/build_native_kernel.sh ;;
+    image)   need_kernel; exec make build-qemu ;;
+    check)   need_kernel; ./scripts/kernel/count_linux_overrides.sh && exec ./scripts/kernel/check_cps_entries.sh ;;
+    *)       echo "${R}unknown command: $cmd${N}" >&2; echo >&2; usage >&2; exit 2 ;;
+esac

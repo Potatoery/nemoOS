@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Jeongcheol, Kim
+#
+# Private repository only (SYNC_ROLE = private): every push to main becomes a
+# snapshot commit on the public repository. See scripts/sync/README.md.
+name: Sync to public
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    if: vars.SYNC_ROLE == 'private'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish the tree
+        env:
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+          TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          header="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$header"
+          git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $header"
+          PUBLIC_URL="https://github.com/${PUBLIC_REPO}.git" ./scripts/sync/export_to_public.sh

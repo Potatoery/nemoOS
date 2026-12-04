@@ -1,0 +1,2 @@
+# Paths left out of the public repository, one per line (a file or a directory).
+# Blank lines and lines starting with # are ignored. Nothing is excluded yet.

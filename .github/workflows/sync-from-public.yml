@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Jeongcheol, Kim
+#
+# Private repository only (SYNC_ROLE = private): changes made on the public
+# repository come back as a pull request. Runs when the public repository says
+# it changed, and every six hours in case that message was lost.
+name: Sync from public
+
+on:
+  repository_dispatch:
+    types: [public-updated]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  import:
+    if: vars.SYNC_ROLE == 'private'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Open a pull request for the public changes
+        env:
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+          GH_TOKEN: ${{ github.token }}
+          SYNC_PUSH: "1"
+          SYNC_PR: "1"
+        run: |
+          git config user.name "nemoOS sync"
+          git config user.email "noreply@github.com"
+          PUBLIC_URL="https://github.com/${PUBLIC_REPO}.git" ./scripts/sync/import_from_public.sh

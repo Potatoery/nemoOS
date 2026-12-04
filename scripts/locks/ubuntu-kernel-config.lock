@@ -1,0 +1,11 @@
+# The kernel configuration Ubuntu 26.04 (resolute) builds its arm64 generic
+# kernel with, from the linux-buildinfo package that ships it: the base the
+# nemoOS kernel is configured from, so that its drivers are the ones a
+# distribution's machines need, with scripts/kernel/config/cps_requirements.config over it.
+# Pinned by the package's hash and the file's. The package is built for Linux
+# 7.0.14; olddefconfig carries the file to the tree in use.
+UBUNTU_KCONFIG_DEB=linux-buildinfo-7.0.0-44-generic_7.0.0-44.44_arm64.deb
+UBUNTU_KCONFIG_URL=http://ports.ubuntu.com/ubuntu-ports/pool/main/l/linux/linux-buildinfo-7.0.0-44-generic_7.0.0-44.44_arm64.deb
+UBUNTU_KCONFIG_DEB_SHA256=25e1777c907510c14136e76fc3b48ebf00184797a409387636031ef2d0e3a4ed
+UBUNTU_KCONFIG_MEMBER=./usr/lib/linux/7.0.0-44-generic/config
+UBUNTU_KCONFIG_SHA256=dc207f87f661722ccbca870fa4195149853122d4ebecdc0021111e9da305c607

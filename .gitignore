@@ -1,0 +1,26 @@
+# Build output
+/build/
+/.build/
+/include/generated/
+.swiftpm/
+tools/llvm-cps-pass/build/
+
+# A module built in its own source directory (kbuild with M=)
+tools/modules/*/*.ko
+tools/modules/*/*.mod
+tools/modules/*/*.mod.c
+tools/modules/*/*.o
+tools/modules/*/.*.cmd
+tools/modules/*/Module.symvers
+tools/modules/*/modules.order
+
+# Local files
+.DS_Store
+.delegate/
+/log.log
+/tmp.log
+__pycache__/
+*.pyc
+
+# Instructions for the author's AI assistants, kept locally
+/AGENTS.md

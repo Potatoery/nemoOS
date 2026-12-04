@@ -1,0 +1,25 @@
+diff --git a/arch/arm64/include/asm/memory.h b/arch/arm64/include/asm/memory.h
+index f1505c4ac..dced30171 100644
+--- a/arch/arm64/include/asm/memory.h
++++ b/arch/arm64/include/asm/memory.h
+@@ -112,7 +112,20 @@
+ 
+ #define DIRECT_MAP_PHYSMEM_END	__pa(PAGE_END - 1)
+ 
++/*
++ * nemoOS (scripts/linux-patches): a build directory may set the stack size
++ * in include/generated/nemo_thread_shift.h. A nemoOS kernel keeps a blocked
++ * task's chain in frames and continues a deep one in stack segments, so it
++ * runs with 8 KB; a native build has no such header and keeps 16 KB.
++ */
++#if __has_include(<generated/nemo_thread_shift.h>)
++#include <generated/nemo_thread_shift.h>
++#endif
++#ifdef NEMO_THREAD_SHIFT
++#define MIN_THREAD_SHIFT	(NEMO_THREAD_SHIFT + KASAN_THREAD_SHIFT)
++#else
+ #define MIN_THREAD_SHIFT	(14 + KASAN_THREAD_SHIFT)
++#endif
+ 
+ /*
+  * VMAP'd stacks are allocated at page granularity, so we must ensure that such
